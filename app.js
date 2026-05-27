@@ -30,8 +30,11 @@ const clearCompletedBtn = document.getElementById('clearCompletedBtn');
 const networkStatus = document.getElementById('networkStatus');
 const installBtn = document.getElementById('installBtn');
 const installHint = document.getElementById('installHint');
+const installNotice = document.getElementById('installNotice');
+const updateAppBtn = document.getElementById('updateAppBtn');
 const quoteText = document.getElementById('quoteText');
 const newQuoteBtn = document.getElementById('newQuoteBtn');
+const filterButtons = document.querySelectorAll('.filter-btn');
 
 // =========================================================
 // Константы приложения
@@ -68,6 +71,8 @@ const planningQuotes = [
  * - объекту события, если браузер разрешил показать install-prompt.
  */
 let deferredInstallPrompt = null;
+let currentFilter = 'all';
+let waitingServiceWorker = null;
 
 // =========================================================
 // Работа с localStorage
@@ -133,6 +138,24 @@ function showRandomQuote() {
   quoteText.textContent = planningQuotes[randomIndex];
 }
 
+function showInstallNotice(message, kind = 'info') {
+  if (!installNotice) {
+    return;
+  }
+
+  installNotice.textContent = message;
+  installNotice.className = `install-notice install-notice--${kind}`;
+  installNotice.hidden = false;
+}
+
+function hideInstallNotice() {
+  if (!installNotice) {
+    return;
+  }
+
+  installNotice.hidden = true;
+}
+
 /**
  * Формирует DOM-элемент для одной задачи.
  * Здесь выбран вариант именно с созданием DOM-узлов,
@@ -166,10 +189,11 @@ function createTaskElement(task) {
   const actions = document.createElement('div');
   actions.className = 'task-item__actions';
 
-  /**
-   * TODO для студентов:
-   * Добавить рядом кнопку редактирования и реализовать изменение текста задачи.
-   */
+  const editBtn = document.createElement('button');
+  editBtn.type = 'button';
+  editBtn.className = 'button button--secondary button--small';
+  editBtn.textContent = 'Редактировать';
+  editBtn.dataset.action = 'edit';
 
   const deleteBtn = document.createElement('button');
   deleteBtn.type = 'button';
@@ -177,6 +201,7 @@ function createTaskElement(task) {
   deleteBtn.textContent = 'Просто удали это!';
   deleteBtn.dataset.action = 'delete';
 
+  actions.appendChild(editBtn);
   actions.appendChild(deleteBtn);
 
   li.appendChild(leftPart);
@@ -202,6 +227,17 @@ function updateStats(tasks) {
  */
 function renderTasks() {
   const tasks = loadTasks();
+  const filteredTasks = tasks.filter((task) => {
+    if (currentFilter === 'active') {
+      return !task.completed;
+    }
+
+    if (currentFilter === 'completed') {
+      return task.completed;
+    }
+
+    return true;
+  });
   taskList.innerHTML = '';
 
   if (tasks.length === 0) {
@@ -213,7 +249,16 @@ function renderTasks() {
     return;
   }
 
-  tasks.forEach((task) => {
+  if (filteredTasks.length === 0) {
+    const emptyState = document.createElement('li');
+    emptyState.className = 'empty-state';
+    emptyState.textContent = 'По выбранному фильтру задач нет.';
+    taskList.appendChild(emptyState);
+    updateStats(tasks);
+    return;
+  }
+
+  filteredTasks.forEach((task) => {
     taskList.appendChild(createTaskElement(task));
   });
 
@@ -274,7 +319,34 @@ function toggleTask(taskId) {
  * Подтверждение специально не добавлено: это TODO для студентов.
  */
 function deleteTask(taskId) {
+  const confirmed = window.confirm('Удалить эту задачу?');
+  if (!confirmed) {
+    return;
+  }
+
   const updated = loadTasks().filter((task) => task.id !== taskId);
+  saveTasks(updated);
+  renderTasks();
+}
+
+function editTask(taskId, newText) {
+  const normalizedText = newText.trim();
+  if (!normalizedText) {
+    alert('Текст задачи не может быть пустым.');
+    return;
+  }
+
+  const updated = loadTasks().map((task) => {
+    if (task.id === taskId) {
+      return {
+        ...task,
+        text: normalizedText
+      };
+    }
+
+    return task;
+  });
+
   saveTasks(updated);
   renderTasks();
 }
@@ -283,7 +355,20 @@ function deleteTask(taskId) {
  * Удаляет все выполненные задачи.
  */
 function clearCompletedTasks() {
-  const updated = loadTasks().filter((task) => !task.completed);
+  const tasks = loadTasks();
+  const completedCount = tasks.filter((task) => task.completed).length;
+
+  if (completedCount === 0) {
+    alert('Нет выполненных задач для удаления.');
+    return;
+  }
+
+  const confirmed = window.confirm(`Удалить выполненные задачи (${completedCount})?`);
+  if (!confirmed) {
+    return;
+  }
+
+  const updated = tasks.filter((task) => !task.completed);
   saveTasks(updated);
   renderTasks();
 }
@@ -312,6 +397,10 @@ function updateInstallHint() {
     if (installBtn) {
       installBtn.hidden = true;
     }
+    if (updateAppBtn) {
+      updateAppBtn.hidden = true;
+    }
+    hideInstallNotice();
     return;
   }
 
@@ -319,8 +408,9 @@ function updateInstallHint() {
 
   if (isSafari) {
     installHint.textContent = 'Safari: для установки используйте File → Add to Dock.';
+    showInstallNotice('В Safari кнопка установки не показывается, используйте меню браузера.', 'info');
   } else {
-    installHint.textContent = 'Chrome / Edge: установите приложение через кнопку браузера или кнопку «Установить PWA». ';
+    installHint.textContent = 'Chrome / Edge: установите приложение через кнопку браузера или кнопку «Установить PWA».';
   }
 }
 
@@ -335,6 +425,7 @@ window.addEventListener('beforeinstallprompt', (event) => {
 
   if (installBtn && !isStandaloneMode()) {
     installBtn.hidden = false;
+    showInstallNotice('Приложение готово к установке: нажмите кнопку «Просто возьми и установи PWA!».', 'ready');
   }
 });
 
@@ -353,6 +444,7 @@ if (installBtn) {
 
     deferredInstallPrompt = null;
     installBtn.hidden = true;
+    hideInstallNotice();
   });
 }
 
@@ -367,6 +459,7 @@ window.addEventListener('appinstalled', () => {
     installBtn.hidden = true;
   }
 
+  hideInstallNotice();
   updateInstallHint();
 });
 
@@ -387,15 +480,35 @@ function registerServiceWorker() {
     try {
       const registration = await navigator.serviceWorker.register('./sw.js');
       console.log('Service Worker зарегистрирован:', registration.scope);
+      showInstallNotice('Офлайн-режим готов: ключевые ресурсы сохранены в кэше.', 'ready');
 
-      /**
-       * TODO для студентов:
-       * 1. Добавить интерфейсное уведомление о том, что офлайн-режим готов.
-       * 2. Обработать сценарий появления новой версии Service Worker.
-       * 3. Показать пользователю кнопку "Обновить приложение".
-       */
+      if (registration.waiting && !isStandaloneMode()) {
+        waitingServiceWorker = registration.waiting;
+        if (updateAppBtn) {
+          updateAppBtn.hidden = false;
+        }
+        showInstallNotice('Доступно обновление приложения. Нажмите «Обновить приложение».', 'update');
+      }
+
+      registration.addEventListener('updatefound', () => {
+        const installingWorker = registration.installing;
+        if (!installingWorker) {
+          return;
+        }
+
+        installingWorker.addEventListener('statechange', () => {
+          if (installingWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            waitingServiceWorker = registration.waiting;
+            if (updateAppBtn) {
+              updateAppBtn.hidden = false;
+            }
+            showInstallNotice('Установлена новая версия приложения. Обновите страницу.', 'update');
+          }
+        });
+      });
     } catch (error) {
       console.error('Ошибка регистрации Service Worker:', error);
+      showInstallNotice('Не удалось подготовить офлайн-режим. Проверьте запуск через локальный сервер.', 'warning');
     }
   });
 }
@@ -431,6 +544,23 @@ taskList.addEventListener('click', (event) => {
 
   if (action === 'delete') {
     deleteTask(taskId);
+    return;
+  }
+
+  if (action === 'edit') {
+    const tasks = loadTasks();
+    const taskToEdit = tasks.find((task) => task.id === taskId);
+
+    if (!taskToEdit) {
+      return;
+    }
+
+    const newText = window.prompt('Измените текст задачи:', taskToEdit.text);
+    if (newText === null) {
+      return;
+    }
+
+    editTask(taskId, newText);
   }
 });
 
@@ -456,6 +586,24 @@ clearCompletedBtn.addEventListener('click', clearCompletedTasks);
 newQuoteBtn.addEventListener('click', showRandomQuote);
 window.addEventListener('online', updateNetworkStatus);
 window.addEventListener('offline', updateNetworkStatus);
+filterButtons.forEach((button) => {
+  button.addEventListener('click', () => {
+    currentFilter = button.dataset.filter;
+    filterButtons.forEach((item) => item.classList.remove('is-active'));
+    button.classList.add('is-active');
+    renderTasks();
+  });
+});
+
+if (updateAppBtn) {
+  updateAppBtn.addEventListener('click', () => {
+    if (waitingServiceWorker) {
+      waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+    }
+
+    window.location.reload();
+  });
+}
 
 // =========================================================
 // Инициализация

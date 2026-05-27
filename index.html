@@ -12,11 +12,11 @@
     <link rel="manifest" href="./manifest.json" />
 
     <!-- Базовые meta-настройки для PWA и мобильных браузеров -->
-    <meta name="theme-color" content="#0b1220" />
+    <meta name="theme-color" content="#1d4ed8" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Учебный TODO" />
+    <meta name="apple-mobile-web-app-title" content="TaskFlow" />
 
     <!-- Локальные иконки. Важно: пути должны совпадать с реальной структурой проекта. -->
     <link rel="icon" type="image/x-icon" href="./assets/icons/favicon.ico" />
@@ -27,7 +27,7 @@
     <!-- Подключаем локальные стили: это важно и для офлайн-режима, и для предсказуемости примера -->
     <link rel="stylesheet" href="./styles.css" />
 
-    <title>Учебный TODO-менеджер</title>
+    <title>TaskFlow PWA</title>
   </head>
   <body>
     <!--
@@ -82,6 +82,16 @@
               </button>
             </div>
 
+            <div id="installNotice" class="install-notice" hidden></div>
+            <button
+              id="updateAppBtn"
+              class="button button--secondary button--small"
+              type="button"
+              hidden
+            >
+              Обновить приложение
+            </button>
+
             <!--
               Отдельная учебная подсказка по установке.
               Нужна, потому что механика отличается в Chromium и Safari.
@@ -135,6 +145,17 @@
           </div>
 
           <div id="taskStats" class="stats">Всего: 0 | Активных: 0 | Выполненных: 0</div>
+          <div class="filters" role="group" aria-label="Фильтрация задач">
+            <button class="button button--ghost button--small filter-btn is-active" data-filter="all" type="button">
+              Все
+            </button>
+            <button class="button button--ghost button--small filter-btn" data-filter="active" type="button">
+              Активные
+            </button>
+            <button class="button button--ghost button--small filter-btn" data-filter="completed" type="button">
+              Выполненные
+            </button>
+          </div>
 
           <!--
             Сюда JavaScript динамически отрисовывает список задач.

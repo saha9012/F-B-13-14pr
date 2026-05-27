@@ -10,7 +10,9 @@
  * Более продвинутые стратегии специально оставлены студентам как TODO.
  */
 
-const CACHE_NAME = 'practice-13-14-cache-v3';
+const STATIC_CACHE_NAME = 'practice-13-14-static-v4';
+const RUNTIME_CACHE_NAME = 'practice-13-14-runtime-v4';
+const OFFLINE_URL = './offline.html';
 
 /**
  * Набор ресурсов, которые кладём в кэш сразу при установке Service Worker.
@@ -19,6 +21,7 @@ const CACHE_NAME = 'practice-13-14-cache-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
+  './offline.html',
   './styles.css',
   './app.js',
   './manifest.json',
@@ -43,7 +46,7 @@ const ASSETS_TO_CACHE = [
  */
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
+    caches.open(STATIC_CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
   );
 
   self.skipWaiting();
@@ -58,7 +61,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheKeys) => {
       return Promise.all(
         cacheKeys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key !== STATIC_CACHE_NAME && key !== RUNTIME_CACHE_NAME)
           .map((oldKey) => caches.delete(oldKey))
       );
     })
@@ -81,29 +84,110 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
+  const requestUrl = new URL(event.request.url);
+  const isSameOrigin = requestUrl.origin === self.location.origin;
 
-      return fetch(event.request)
-        .then((networkResponse) => {
-          /**
-           * TODO для студентов:
-           * 1. Добавить отдельный runtime-cache для части GET-ресурсов.
-           * 2. Сделать разные стратегии для HTML, картинок и других ресурсов.
-           * 3. Реализовать Network First или Stale While Revalidate для части запросов.
-           */
-          return networkResponse;
-        })
-        .catch(() => {
-          return new Response('Офлайн: ресурс недоступен и не найден в кэше.', {
-            headers: {
-              'Content-Type': 'text/plain; charset=utf-8'
-            }
-          });
-        });
-    })
-  );
+  if (!isSameOrigin) {
+    return;
+  }
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith(networkFirst(event.request, STATIC_CACHE_NAME, OFFLINE_URL));
+    return;
+  }
+
+  if (event.request.destination === 'image') {
+    event.respondWith(staleWhileRevalidate(event.request, RUNTIME_CACHE_NAME));
+    return;
+  }
+
+  if (
+    event.request.destination === 'style' ||
+    event.request.destination === 'script' ||
+    event.request.destination === 'font' ||
+    event.request.destination === 'manifest'
+  ) {
+    event.respondWith(cacheFirst(event.request, STATIC_CACHE_NAME));
+    return;
+  }
+
+  event.respondWith(networkFirst(event.request, RUNTIME_CACHE_NAME, OFFLINE_URL));
 });
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+async function cacheFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cachedResponse = await cache.match(request);
+
+  if (cachedResponse) {
+    return cachedResponse;
+  }
+
+  const networkResponse = await fetch(request);
+  if (networkResponse.ok) {
+    cache.put(request, networkResponse.clone());
+  }
+
+  return networkResponse;
+}
+
+async function networkFirst(request, cacheName, fallbackUrl) {
+  const cache = await caches.open(cacheName);
+
+  try {
+    const networkResponse = await fetch(request);
+    if (networkResponse.ok) {
+      cache.put(request, networkResponse.clone());
+    }
+    return networkResponse;
+  } catch (error) {
+    const cachedResponse = await cache.match(request);
+    if (cachedResponse) {
+      return cachedResponse;
+    }
+
+    if (request.mode === 'navigate') {
+      const staticCache = await caches.open(STATIC_CACHE_NAME);
+      const offlinePage = await staticCache.match(fallbackUrl);
+      if (offlinePage) {
+        return offlinePage;
+      }
+    }
+
+    return new Response('Офлайн: ресурс временно недоступен.', {
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    });
+  }
+}
+
+async function staleWhileRevalidate(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  const cachedResponse = await cache.match(request);
+
+  const networkPromise = fetch(request)
+    .then((networkResponse) => {
+      if (networkResponse.ok) {
+        cache.put(request, networkResponse.clone());
+      }
+      return networkResponse;
+    })
+    .catch(() => null);
+
+  if (cachedResponse) {
+    return cachedResponse;
+  }
+
+  const networkResponse = await networkPromise;
+  if (networkResponse) {
+    return networkResponse;
+  }
+
+  return new Response('Офлайн: изображение недоступно.', {
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+  });
+}

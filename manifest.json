@@ -1,13 +1,13 @@
 {
   "id": "./index.html",
-  "name": "Учебный TODO-менеджер для практик 13–14",
-  "short_name": "TODO PWA",
-  "description": "Учебное веб-приложение для изучения Service Worker, Web App Manifest, установки PWA и базового офлайн-режима.",
+  "name": "TaskFlow PWA: Практика 13-14",
+  "short_name": "TaskFlow",
+  "description": "TODO-приложение с offline-first, улучшенной установкой PWA и обновленным кэшированием ресурсов.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#0b1220",
-  "orientation": "portrait-primary",
+  "background_color": "#111827",
+  "theme_color": "#1d4ed8",
+  "orientation": "any",
   "icons": [
     {
       "src": "./assets/icons/favicon-32x32.png",
